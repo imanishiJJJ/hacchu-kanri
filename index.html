@@ -220,6 +220,9 @@ const ITEMS = [
   {id:24, name:"生ドーナツプレーン生地",         unit:"個",    price:56,   jisha:56,   cost:53,   tax:0.08},
   {id:25, name:"生ドーナツココア生地",           unit:"個",    price:70,   jisha:70,   cost:66,   tax:0.08},
   {id:26, name:"食パン生地",                     unit:"個",    price:30,   jisha:30,   cost:28,   tax:0.08},
+  {id:30, name:"サンドBLT",                      unit:"個",    price:538,  jisha:377,  cost:377,  tax:0.08},
+  {id:31, name:"サンドポテサラ",                 unit:"個",    price:445,  jisha:312,  cost:312,  tax:0.08},
+  {id:32, name:"サンド照りチキ",                 unit:"個",    price:538,  jisha:377,  cost:377,  tax:0.08},
 ];
 
 // ══ GAS URL ══
@@ -286,6 +289,10 @@ function switchTab(tab){
 const TOKONAME_ITEMS = new Set([1,2,3,4,10]);
 // 宝神店で扱う商品ID（食パン4種＋食パン表示ラベル＋送料）
 const HOUJIN_ITEMS = new Set([1,2,3,4,10,18]);
+// ロースタリー限定商品ID（サンドイッチ3種）
+const ROASTERY_ONLY_ITEMS = new Set([30,31,32]);
+// 大高・大光倉庫限定商品ID（生地3種）
+const ODAKA_ONLY_ITEMS = new Set([24,25,26]);
 // 自社便のみの店舗（大光便欄を非表示）
 const JISHA_ONLY_STORES = new Set(["宝神店"]);
 
@@ -350,6 +357,8 @@ function filterItemsByStore(){
   const store=document.getElementById("f-store").value;
   const isTokoname  = store==="常滑店" || store==="東海荒尾店" || store==="東海加木屋店";
   const isHoujin    = store==="宝神店";
+  const isRoastery  = store==="ロースタリー";
+  const isOdaka     = store==="大高店" || store==="大光倉庫";
   const isJishaOnly = JISHA_ONLY_STORES.has(store);
 
   ITEMS.forEach(item=>{
@@ -357,8 +366,10 @@ function filterItemsByStore(){
     if(!card) return;
     // アイテム絞り込み
     let hidden = false;
-    if(isTokoname && !TOKONAME_ITEMS.has(item.id)) hidden=true;
-    if(isHoujin   && !HOUJIN_ITEMS.has(item.id))   hidden=true;
+    if(isTokoname  && !TOKONAME_ITEMS.has(item.id))     hidden=true;
+    if(isHoujin    && !HOUJIN_ITEMS.has(item.id))        hidden=true;
+    if(!isRoastery && ROASTERY_ONLY_ITEMS.has(item.id)) hidden=true;
+    if(!isOdaka    && ODAKA_ONLY_ITEMS.has(item.id))     hidden=true;
     card.style.display = hidden ? "none" : "";
     // 大光便欄の表示切替
     const daikoBlock=document.getElementById(`q-daiko-${item.id}`)?.closest(".qty-block");
