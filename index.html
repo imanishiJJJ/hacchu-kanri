@@ -192,7 +192,7 @@ body{font-family:'Noto Sans JP',sans-serif;background:var(--bg);color:var(--text
 
 <script>
 // ══ マスターデータ ══
-const STORES = ["太田川店","山王店","中島店","ロースタリー","小牧店","長久手店","庄内緑地公園店","大高店","大光倉庫","常滑店","東海荒尾店","東海加木屋店","宝神店"];
+const STORES = ["太田川店","山王店","中島店","ロースタリー","小牧店","長久手店","庄内緑地公園店","大高店","大光倉庫","常滑店","東海荒尾店","東海加木屋店","宝神店","名駅サンロード店"];
 const ITEMS = [
   {id:1,  name:"食パン7枚切",                    unit:"斤",    price:650,  jisha:610,  cost:610,  tax:0.08},
   {id:2,  name:"食パン10枚切",                   unit:"斤",    price:650,  jisha:610,  cost:610,  tax:0.08},
@@ -223,6 +223,9 @@ const ITEMS = [
   {id:30, name:"サンドBLT",                      unit:"個",    price:377,  jisha:377,  cost:377,  tax:0.08},
   {id:31, name:"サンドポテサラ",                 unit:"個",    price:312,  jisha:312,  cost:312,  tax:0.08},
   {id:32, name:"サンド照りチキ",                 unit:"個",    price:377,  jisha:377,  cost:377,  tax:0.08},
+  {id:33, name:"サンドあんバター",               unit:"個",    price:305,  jisha:305,  cost:305,  tax:0.08},
+  {id:34, name:"サンドスピナッチ",               unit:"個",    price:376,  jisha:376,  cost:376,  tax:0.08},
+  {id:35, name:"カレー",                         unit:"個",    price:4480, jisha:4480, cost:4480, tax:0.08},
 ];
 
 // ══ GAS URL ══
@@ -293,6 +296,10 @@ const HOUJIN_ITEMS = new Set([1,2,3,4,10,18]);
 const ROASTERY_ONLY_ITEMS = new Set([30,31,32]);
 // 大高・大光倉庫限定商品ID（生地3種）
 const ODAKA_ONLY_ITEMS = new Set([24,25,26]);
+// 名駅サンロード店で扱う商品ID（食パン4種＋生地3種＋サンド5種＋カレー）
+const SUNROAD_ITEMS = new Set([1,2,3,4,24,25,26,30,31,32,33,34,35]);
+// 名駅サンロード店のCK直送アイテムID（サンド5種＋カレー）
+const SUNROAD_CK_ITEMS = new Set([30,31,32,33,34,35]);
 // 自社便のみの店舗（大光便欄を非表示）
 const JISHA_ONLY_STORES = new Set(["宝神店"]);
 
@@ -359,6 +366,7 @@ function filterItemsByStore(){
   const isHoujin    = store==="宝神店";
   const isRoastery  = store==="ロースタリー";
   const isOdaka     = store==="大高店" || store==="大光倉庫";
+  const isSunroad   = store==="名駅サンロード店";
   const isJishaOnly = JISHA_ONLY_STORES.has(store);
 
   ITEMS.forEach(item=>{
@@ -368,12 +376,15 @@ function filterItemsByStore(){
     let hidden = false;
     if(isTokoname  && !TOKONAME_ITEMS.has(item.id))     hidden=true;
     if(isHoujin    && !HOUJIN_ITEMS.has(item.id))        hidden=true;
-    if(!isRoastery && ROASTERY_ONLY_ITEMS.has(item.id)) hidden=true;
+    if(!isRoastery && !isSunroad && ROASTERY_ONLY_ITEMS.has(item.id)) hidden=true;  // id:30,31,32はロースタリーorサンロードのみ
     if(!isOdaka    && ODAKA_ONLY_ITEMS.has(item.id))     hidden=true;
+    if(isSunroad   && !SUNROAD_ITEMS.has(item.id))       hidden=true;
+    // id:33,34,35（サンロード専用CK品）はサンロードのみ
+    if(!isSunroad  && (item.id===33||item.id===34||item.id===35)) hidden=true;
     card.style.display = hidden ? "none" : "";
-    // 大光便欄の表示切替
+    // 大光便欄の表示切替（自社便のみ店舗 or サンロードのCK直送アイテムは大光便非表示）
     const daikoBlock=document.getElementById(`q-daiko-${item.id}`)?.closest(".qty-block");
-    if(daikoBlock) daikoBlock.style.display = isJishaOnly ? "none" : "";
+    if(daikoBlock) daikoBlock.style.display = (isJishaOnly || (isSunroad && SUNROAD_CK_ITEMS.has(item.id))) ? "none" : "";
   });
 }
 
