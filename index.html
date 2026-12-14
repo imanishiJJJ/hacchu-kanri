@@ -295,9 +295,9 @@ const HOUJIN_ITEMS = new Set([1,2,3,4,10,18]);
 const ROASTERY_ONLY_ITEMS = new Set([30,31,32]);
 // 大高・大光倉庫限定商品ID（生地3種）
 const ODAKA_ONLY_ITEMS = new Set([24,25,26]);
-// 名駅サンロード店で扱う商品ID（食パン4種＋生ドーナツ完成品2種＋生地3種＋サンド5種）
-const SUNROAD_ITEMS = new Set([1,2,3,4,5,6,24,25,26,30,31,32,33,34]);
-// 名駅サンロード店のCK直送アイテムID（生ドーナツ完成品2種＋サンド5種）
+// 名駅サンロード店で扱う商品ID（食パン4種＋生ドーナツ完成品2種＋生ドーナツ生地2種＋サンド5種）
+const SUNROAD_ITEMS = new Set([1,2,3,4,5,6,24,25,30,31,32,33,34]);
+// 名駅サンロード店のCK直送アイテムID（生ドーナツ完成品2種＋サンド5種）。生地は大光便
 const SUNROAD_CK_ITEMS = new Set([5,6,30,31,32,33,34]);
 // 自社便のみの店舗（大光便欄を非表示）
 const JISHA_ONLY_STORES = new Set(["宝神店"]);
@@ -376,7 +376,7 @@ function filterItemsByStore(){
     if(isTokoname  && !TOKONAME_ITEMS.has(item.id))     hidden=true;
     if(isHoujin    && !HOUJIN_ITEMS.has(item.id))        hidden=true;
     if(!isRoastery && !isSunroad && ROASTERY_ONLY_ITEMS.has(item.id)) hidden=true;  // id:30,31,32はロースタリーorサンロードのみ
-    if(!isOdaka    && ODAKA_ONLY_ITEMS.has(item.id))     hidden=true;
+    if(!isOdaka    && !isSunroad && ODAKA_ONLY_ITEMS.has(item.id)) hidden=true;  // 生地は大高・大光倉庫・サンロード
     if(isSunroad   && !SUNROAD_ITEMS.has(item.id))       hidden=true;
     // id:33,34（サンロード専用CK品）はサンロードのみ
     if(!isSunroad  && (item.id===33||item.id===34)) hidden=true;
