@@ -72,6 +72,12 @@ body{font-family:'Noto Sans JP',sans-serif;background:var(--bg);color:var(--text
 .qty-input::-webkit-inner-spin-button,.qty-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
 .qty-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(200,56,90,.1);}
 .qty-input.has-value{border-color:var(--accent);background:#FFF0F3;color:var(--accent);font-weight:700;}
+.qty-input.changed{border-color:#E65100;background:#FFF3E0;color:#E65100;}
+.orig-hint{font-size:11px;color:var(--text2);text-align:center;min-height:14px;}
+.orig-hint.changed{color:#E65100;font-weight:700;}
+.badge-edited{background:#FFF3E0;color:#E65100;border:1px solid #FFCC80;}
+.btn-log{background:#F5F5F5;color:#666;border:1px solid #DDD;}
+.log-box{display:none;margin-bottom:10px;background:#FAFAFA;border:1px dashed var(--border);border-radius:8px;padding:8px 10px;font-size:11px;color:var(--text);}
 
 .submit-footer{position:fixed;bottom:0;left:0;right:0;z-index:100;background:rgba(253,246,240,.95);border-top:1px solid var(--border);padding:12px 16px;padding-bottom:calc(12px + var(--safe-b));backdrop-filter:blur(8px);}
 .submit-btn{width:100%;max-width:600px;margin:0 auto;display:block;padding:15px;background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;border-radius:12px;color:#fff;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;transition:all .15s;letter-spacing:.05em;box-shadow:0 4px 12px rgba(200,56,90,.3);}
@@ -146,9 +152,9 @@ body{font-family:'Noto Sans JP',sans-serif;background:var(--bg);color:var(--text
 
     <!-- 発注入力 -->
     <div id="tab-input-content">
-      <div id="edit-banner" style="display:none;background:#1e2a1e;border:1px solid #3a6040;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:12px;color:#70c080;display:none;align-items:center;gap:10px;">
-        ✏️ 訂正モード
-        <button onclick="cancelEdit()" style="margin-left:auto;background:transparent;border:1px solid #3a6040;border-radius:6px;padding:3px 12px;color:var(--text2);font-family:inherit;font-size:11px;cursor:pointer;">キャンセル</button>
+      <div id="edit-banner" style="display:none;background:#FFF3E0;border:1px solid #FFCC80;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:12px;color:#BF5B00;align-items:center;gap:10px;">
+        <span id="edit-banner-text">✏️ 訂正モード</span>
+        <button onclick="cancelEdit()" style="margin-left:auto;background:#fff;border:1px solid #FFCC80;border-radius:6px;padding:4px 12px;color:#BF5B00;font-family:inherit;font-size:11px;cursor:pointer;white-space:nowrap;">キャンセル</button>
       </div>
       <div class="form-top">
         <div class="field field-full">
@@ -192,6 +198,8 @@ body{font-family:'Noto Sans JP',sans-serif;background:var(--bg);color:var(--text
 
 <script>
 // ══ マスターデータ ══
+let _editingId = null;    // 訂正中の発注ID
+let _editingOrig = null;  // 訂正前の発注内容（「元」表示・変更差分用）
 const STORES = ["太田川店","山王店","中島店","ロースタリー","小牧店","長久手店","庄内緑地公園店","大高店","大光倉庫","常滑店","東海荒尾店","東海加木屋店","宝神店","名駅サンロード店"];
 const ITEMS = [
   {id:1,  name:"食パン7枚切",                    unit:"斤",    price:650,  jisha:610,  cost:610,  tax:0.08},
@@ -332,7 +340,8 @@ function initForm(){
             class="qty-input" id="q-daiko-${item.id}"
             onkeydown="if(event.key==='ArrowUp'||event.key==='ArrowDown')event.preventDefault()"
             onwheel="event.preventDefault()"
-            oninput="this.classList.toggle('has-value',this.value!=='')">
+            oninput="this.classList.toggle('has-value',this.value!==''); refreshEditHints()">
+          <div class="orig-hint" id="orig-daiko-${item.id}"></div>
         </div>
         <div class="qty-block">
           <div class="qty-label jisha">🏠 自社便</div>
@@ -340,7 +349,8 @@ function initForm(){
             class="qty-input" id="q-jisha-${item.id}"
             onkeydown="if(event.key==='ArrowUp'||event.key==='ArrowDown')event.preventDefault()"
             onwheel="event.preventDefault()"
-            oninput="this.classList.toggle('has-value',this.value!=='')">
+            oninput="this.classList.toggle('has-value',this.value!==''); refreshEditHints()">
+          <div class="orig-hint" id="orig-jisha-${item.id}"></div>
         </div>
       </div>`;
     grid.appendChild(c);
@@ -367,6 +377,7 @@ function filterItemsByStore(){
   const isOdaka     = store==="大高店" || store==="大光倉庫";
   const isSunroad   = store==="名駅サンロード店";
   const isJishaOnly = JISHA_ONLY_STORES.has(store);
+  const editing     = !!_editingId;
 
   ITEMS.forEach(item=>{
     const card=document.getElementById(`item-card-${item.id}`);
@@ -380,14 +391,56 @@ function filterItemsByStore(){
     if(isSunroad   && !SUNROAD_ITEMS.has(item.id))       hidden=true;
     // id:33,34（サンロード専用CK品）はサンロードのみ
     if(!isSunroad  && (item.id===33||item.id===34)) hidden=true;
+    const jq=Number(document.getElementById(`q-jisha-${item.id}`).value)||0;
+    const dq=Number(document.getElementById(`q-daiko-${item.id}`).value)||0;
+    // 訂正中は数量が入っている品目を隠さない（元データが見えなくなるのを防ぐ）
+    if(editing && hidden && (jq>0||dq>0)) hidden=false;
     card.style.display = hidden ? "none" : "";
     // 大光便欄の表示切替（自社便のみ店舗 or サンロードのCK直送アイテムは大光便非表示）
     const daikoBlock=document.getElementById(`q-daiko-${item.id}`)?.closest(".qty-block");
-    if(daikoBlock) daikoBlock.style.display = (isJishaOnly || (isSunroad && SUNROAD_CK_ITEMS.has(item.id))) ? "none" : "";
+    const hideDaiko = isJishaOnly || (isSunroad && SUNROAD_CK_ITEMS.has(item.id));
+    if(daikoBlock) daikoBlock.style.display = (hideDaiko && !(editing && dq>0)) ? "none" : "";
   });
 }
 
 // ══ 発注送信 ══
+// 画面に出ている数量（非表示の品目に残った数字は送らない）
+function qtyOf(id,t){
+  const el=document.getElementById(`q-${t}-${id}`);
+  const card=document.getElementById(`item-card-${id}`);
+  if(!el||!card||card.style.display==="none") return 0;
+  const blk=el.closest(".qty-block");
+  if(blk && blk.style.display==="none") return 0;
+  return Number(el.value)||0;
+}
+
+// 訂正前→訂正後の差分
+function buildEditDiff(payload){
+  const o=_editingOrig, lines=[];
+  if(o.store!==payload.store) lines.push(`店舗：${o.store} → ${payload.store}`);
+  const od=String(o.deliveryDate).slice(0,10);
+  if(od!==payload.deliveryDate) lines.push(`納品日：${fmtDate(od)} → ${fmtDate(payload.deliveryDate)}`);
+  ITEMS.forEach(item=>[["jisha","自"],["daiko","大"]].forEach(([t,lab])=>{
+    const ov=Number(o[`${t}_${item.id}`])||0, nv=payload[`${t}_${item.id}`];
+    if(ov!==nv) lines.push(`[${lab}] ${item.name}：${ov} → ${nv}${item.unit}`);
+  }));
+  return lines;
+}
+
+// 「元: n」表示と、変更した欄のオレンジ表示
+function refreshEditHints(){
+  ITEMS.forEach(item=>["jisha","daiko"].forEach(t=>{
+    const hint=document.getElementById(`orig-${t}-${item.id}`);
+    const inp=document.getElementById(`q-${t}-${item.id}`);
+    if(!hint||!inp) return;
+    if(!_editingOrig){ hint.textContent=""; hint.classList.remove("changed"); inp.classList.remove("changed"); return; }
+    const ov=Number(_editingOrig[`${t}_${item.id}`])||0, nv=Number(inp.value)||0;
+    hint.textContent = ov>0 ? `元: ${ov}` : "元: なし";
+    hint.classList.toggle("changed", ov!==nv);
+    inp.classList.toggle("changed", ov!==nv);
+  }));
+}
+
 async function submitOrder(){
   const url=getGasUrl();
   if(!url){ alert("先にGAS URLを設定してください"); return; }
@@ -400,11 +453,16 @@ async function submitOrder(){
     deliveryDate: document.getElementById("f-delivery-date").value,
   };
   ITEMS.forEach(item=>{
-    payload[`jisha_${item.id}`] = Number(document.getElementById(`q-jisha-${item.id}`).value)||0;
-    payload[`daiko_${item.id}`] = Number(document.getElementById(`q-daiko-${item.id}`).value)||0;
+    payload[`jisha_${item.id}`] = qtyOf(item.id,"jisha");
+    payload[`daiko_${item.id}`] = qtyOf(item.id,"daiko");
     payload[`price_${item.id}`] = item.price;
     payload[`cost_${item.id}`]  = item.cost;
   });
+  if(isEdit){
+    const lines=buildEditDiff(payload);
+    if(!lines.length){ alert("変更された数字がありません"); return; }
+    if(!confirm("次の内容で訂正します\n（訂正前の数字は「訂正履歴」に残ります）\n\n"+lines.join("\n")+"\n\nよろしいですか？")) return;
+  }
   const btn=document.getElementById("submit-btn");
   btn.disabled=true; btn.textContent="送信中…";
   try{
@@ -413,9 +471,13 @@ async function submitOrder(){
     if(json.status!=="ok") throw new Error(json.message||"エラー");
     btn.classList.add("saved");
     btn.textContent = isEdit ? "✓ 訂正しました！" : "✓ 登録しました！";
-    _editingId = null;
+    _editingId = null; _editingOrig = null;
     document.getElementById("edit-banner").style.display="none";
-    setTimeout(()=>{ btn.classList.remove("saved"); btn.disabled=false; btn.textContent="発注を登録する →"; resetForm(); },1800);
+    setTimeout(()=>{
+      btn.classList.remove("saved"); btn.disabled=false; btn.textContent="発注を登録する →";
+      resetForm(); filterItemsByStore();
+      if(isEdit) switchTab('history');   // 訂正後は履歴を最新で表示して結果をすぐ確認できる
+    },1500);
   }catch(e){ alert("送信エラー: "+e.message); btn.disabled=false; btn.textContent= isEdit?"訂正を保存する →":"発注を登録する →"; }
 }
 
@@ -425,21 +487,50 @@ function resetForm(){
     const el=document.getElementById(`q-${t}-${item.id}`);
     el.value=""; el.classList.remove("has-value");
   }));
+  refreshEditHints();
   window.scrollTo({top:0,behavior:"smooth"});
 }
 
 // ══ 編集状態 ══
-let _editingId = null;
+// 訂正ボタン：最新の発注データを取り直してから訂正画面を開く（古い一覧のまま訂正して他の人の変更を上書きしない）
+async function editOrderById(id,btn){
+  const label=btn?btn.textContent:"";
+  if(btn){ btn.disabled=true; btn.textContent="読み込み中…"; }
+  try{
+    let order=_orders.find(o=>String(o.id)===String(id));
+    try{
+      const res=await fetch(getGasUrl()+"?action=list"), json=await res.json();
+      if(json.status!=="ok") throw new Error(json.message);
+      _orders=json.orders||[];
+      order=_orders.find(o=>String(o.id)===String(id));
+      if(!order){
+        alert("この発注は他の端末で削除されています。履歴を更新します。");
+        const active=document.querySelector("#filter-bar .filter-btn.active");
+        renderHistory(active?active.textContent:"全店舗");
+        return;
+      }
+    }catch(e){
+      if(!order){ alert("発注データを取得できませんでした: "+e.message); return; }
+      if(!confirm("最新データを取得できませんでした。表示中のデータで訂正しますか？")) return;
+    }
+    startEdit(order);
+  } finally {
+    if(btn){ btn.disabled=false; btn.textContent=label; }
+  }
+}
 
-function editOrder(order){
+function startEdit(order){
   _editingId = order.id;
-  // 入力タブに切り替えてフォームに値をセット
+  _editingOrig = JSON.parse(JSON.stringify(order));
   switchTab('input');
-  document.getElementById("f-store").value = order.store;
-  document.getElementById("f-delivery-date").value =
-    (order.deliveryDate instanceof Date)
-      ? order.deliveryDate.toISOString().slice(0,10)
-      : String(order.deliveryDate).slice(0,10);
+  const sel=document.getElementById("f-store");
+  sel.value = order.store;
+  if(sel.value!==order.store){   // 旧店舗名などで選択肢にない場合
+    const op=document.createElement("option"); op.value=op.text=order.store; sel.appendChild(op); sel.value=order.store;
+  }
+  const ddate=String(order.deliveryDate).slice(0,10);
+  document.getElementById("f-delivery-date").value = ddate;
+  // 数量を入れてから表示を絞り込む → 数量が入っている品目は店舗にかかわらず必ず表示される
   ITEMS.forEach(item=>{
     const jEl=document.getElementById(`q-jisha-${item.id}`);
     const dEl=document.getElementById(`q-daiko-${item.id}`);
@@ -448,17 +539,22 @@ function editOrder(order){
     jEl.value = jv||""; jEl.classList.toggle("has-value", jv>0);
     dEl.value = dv||""; dEl.classList.toggle("has-value", dv>0);
   });
+  filterItemsByStore();
+  refreshEditHints();
   const banner = document.getElementById("edit-banner");
+  document.getElementById("edit-banner-text").innerHTML =
+    `✏️ <b>訂正モード</b>：${order.store}／${fmtDate(ddate)}<br><span style="font-size:11px">「元」＝訂正前の数字　オレンジ＝変更した欄</span>`;
   banner.style.display = "flex";
   document.getElementById("submit-btn").textContent = "訂正を保存する →";
   window.scrollTo({top:0,behavior:"smooth"});
 }
 
 function cancelEdit(){
-  _editingId = null;
+  _editingId = null; _editingOrig = null;
   document.getElementById("edit-banner").style.display = "none";
   document.getElementById("submit-btn").textContent = "発注を登録する →";
   resetForm();
+  filterItemsByStore();
 }
 let _orders=[];
 async function loadHistory(){
@@ -498,6 +594,8 @@ function renderHistory(filter){
         <div class="order-meta">
           <span class="badge badge-store">${o.store}</span>
           <span class="badge badge-date">📅 ${fmtDate(o.deliveryDate)}</span>
+          ${o.editCount>0?`<span class="badge badge-edited">✏️ 訂正済 ${o.editCount}回（最終 ${shortDT(o.lastEdit)}）</span>`:""}
+          ${o.inputDate?`<span style="font-size:10px;color:var(--text2)">最終入力 ${shortDT(o.inputDate)}</span>`:""}
         </div>
       </div>
       <div style="overflow-x:auto;margin-bottom:10px">
@@ -512,8 +610,10 @@ function renderHistory(filter){
           <tbody>${rowsHtml}</tbody>
         </table>
       </div>
+      <div class="log-box" id="log-${o.id}"></div>
       <div class="order-actions">
-        <button class="btn-sm btn-edit" onclick='editOrder(${JSON.stringify(o)})'>✏️ 訂正</button>
+        <button class="btn-sm btn-edit" onclick="editOrderById('${o.id}',this)">✏️ 訂正</button>
+        ${o.editCount>0?`<button class="btn-sm btn-log" onclick="toggleLog('${o.id}')">🕘 訂正履歴</button>`:""}
         <button class="btn-sm btn-print" onclick='openPrint(${JSON.stringify(o)})'>🖨️ 納品書</button>
         <button class="btn-sm btn-del" onclick="deleteOrder('${o.id}')">削除</button>
       </div>
@@ -531,8 +631,33 @@ function orderLines(o){
   return lines;
 }
 
+function shortDT(s){
+  const m=String(s||"").match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${Number(m[2])}/${Number(m[3])} ${m[4]}:${m[5]}` : String(s||"");
+}
+function esc(v){ return String(v==null?"":v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+// 訂正履歴（訂正前→訂正後）を発注カード内に表示
+async function toggleLog(id){
+  const box=document.getElementById(`log-${id}`);
+  if(!box) return;
+  if(box.style.display==="block"){ box.style.display="none"; return; }
+  box.style.display="block"; box.textContent="読み込み中…";
+  try{
+    const res=await fetch(`${getGasUrl()}?action=orderLog&id=${encodeURIComponent(id)}`), json=await res.json();
+    if(json.status!=="ok") throw new Error(json.message);
+    if(!json.logs.length){ box.textContent="訂正履歴はありません"; return; }
+    box.innerHTML=json.logs.map(l=>{
+      const nm=(l.benku?`[${l.benku==="自社便"?"自":"大"}] `:"")+esc(l.name);
+      return `<div style="padding:3px 0;border-bottom:1px dashed var(--border)"><span style="color:var(--text2)">${shortDT(l.at)}</span> ${esc(l.op)}｜${nm}：<b>${esc(l.before)}</b> → <b style="color:var(--accent)">${esc(l.after)}</b>${esc(l.unit)}</div>`;
+    }).join("");
+  }catch(e){ box.textContent="取得エラー: "+e.message; }
+}
+
 async function deleteOrder(id){
-  if(!confirm("削除しますか？")) return;
+  const o=_orders.find(x=>String(x.id)===String(id));
+  const what=o?`\n${o.store}／${fmtDate(o.deliveryDate)}`:"";
+  if(!confirm("削除しますか？"+what+"\n（削除前の内容は「訂正履歴」シートに残ります）")) return;
   try{
     const res=await fetch(getGasUrl(),{method:"POST",body:JSON.stringify({action:"delete",id})});
     const json=await res.json();
